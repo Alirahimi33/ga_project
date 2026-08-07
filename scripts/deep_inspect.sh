@@ -1,0 +1,11 @@
+#!/bin/bash
+echo "=========================================="
+echo "      GA_PROJECT DEEP INSPECTION          "
+echo "=========================================="
+echo "[+] C++ Source Files Count : $(ls -1 *.cpp 2>/dev/null | wc -l)"
+echo "[+] Shared Libraries (.so) : $(ls -1 *.so 2>/dev/null | tr '\n' ' ')"
+echo "[+] Vulkan Shaders (.comp) : $(ls -1 *.comp *.spv 2>/dev/null | tr '\n' ' ')"
+echo "[+] Python Scripts         : $(ls -1 *.py 2>/dev/null | tr '\n' ' ')"
+echo "[+] Data & Plots           : $(ls -1 *.csv *.png *.txt 2>/dev/null | tr '\n' ' ')"
+echo "[+] Total Project Size     : $(du -sh . | cut -f1)"
+echo "=========================================="

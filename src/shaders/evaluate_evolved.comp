@@ -1,0 +1,68 @@
+#version 450
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer GeneBuffer {
+    float genes[];
+} geneBuf;
+
+layout(std430, binding = 1) readonly buffer DatasetBuffer {
+    float data[];
+} dataBuf;
+
+layout(std430, binding = 2) writeonly buffer FitnessBuffer {
+    float fitnesses[];
+} fitnessBuf;
+
+layout(push_constant) uniform PushConstants {
+    int chromosomeLength;
+    int populationSize;
+    int sampleCount;
+} pc;
+
+shared float sharedData[512];
+
+float fast_sin(float x) {
+    float x_norm = mod(x + 3.14159265, 6.2831853) - 3.14159265;
+    return x_norm * (1.0 - 0.166666 * x_norm * x_norm);
+}
+
+float fast_exp(float x) {
+    x = clamp(x, -5.0, 5.0);
+    float t = 1.0 + x * 0.25;
+    return t * t * t * t;
+}
+
+void main() {
+    int numSamples = pc.sampleCount;
+    int localIdx = int(gl_LocalInvocationID.x);
+
+    for (int i = localIdx; i < numSamples * 2; i += 256) {
+        if (i < 512) {
+            sharedData[i] = dataBuf.data[i];
+        }
+    }
+    memoryBarrierShared();
+    barrier();
+
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(pc.populationSize)) return;
+
+    float totalMse = 0.0;
+    float totalCyclesCost = 12.0;
+    const float sin_3_5 = fast_sin(3.5);
+
+    for (int s = 0; s < numSamples; s++) {
+        float xVal = sharedData[s * 2];
+        float yTrue = sharedData[s * 2 + 1];
+
+        // تزریق مستقیم کد کشف‌شده بدون پشته و شرط
+        float inner = (sin_3_5 * xVal) + fast_sin(fast_exp(xVal));
+        float yPred = fast_exp(fast_sin(inner * xVal));
+
+        float diff = yPred - yTrue;
+        totalMse += diff * diff;
+    }
+
+    fitnessBuf.fitnesses[idx * 2] = totalMse / float(numSamples);
+    fitnessBuf.fitnesses[idx * 2 + 1] = totalCyclesCost;
+}

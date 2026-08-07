@@ -1,0 +1,46 @@
+#version 450
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer GeneBuffer { float genes[]; } geneBuf;
+layout(std430, binding = 1) readonly buffer DatasetBuffer { vec4 dataX[]; } dataXBuf;
+layout(std430, binding = 2) writeonly buffer FitnessBuffer { float fitnesses[]; } fitnessBuf;
+
+layout(push_constant) uniform PushConstants {
+    int chromosomeLength;                           
+    int populationSize;
+    int sampleCountVec4; // تعداد نمونه‌ها تقسیم بر ۴
+} pc;
+
+vec4 fast_sin_vec4(vec4 x) {
+    vec4 x_norm = mod(x + vec4(3.14159265), vec4(6.2831853)) - vec4(3.14159265);
+    return x_norm * (vec4(1.0) - vec4(0.166666) * x_norm * x_norm);
+}
+
+vec4 fast_exp_vec4(vec4 x) {
+    x = clamp(x, vec4(-5.0), vec4(5.0));
+    vec4 t = vec4(1.0) + x * vec4(0.25);
+    return t * t * t * t;
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(pc.populationSize)) return;
+
+    vec4 totalMse4 = vec4(0.0);
+    vec4 sin_3_5 = fast_sin_vec4(vec4(3.5));
+
+    for (int s = 0; s < pc.sampleCountVec4; s++) {
+        vec4 xVal = dataXBuf.dataX[s];
+
+        vec4 inner = (sin_3_5 * xVal) + fast_sin_vec4(fast_exp_vec4(xVal));
+        vec4 yPred = fast_exp_vec4(fast_sin_vec4(inner * xVal));
+
+        vec4 yTrue = xVal * xVal + vec4(2.5) * fast_sin_vec4(xVal) - vec4(1.2);
+        vec4 diff = yPred - yTrue;
+        totalMse4 += diff * diff;
+    }
+
+    float finalMse = (totalMse4.x + totalMse4.y + totalMse4.z + totalMse4.w) / float(pc.sampleCountVec4 * 4);
+    fitnessBuf.fitnesses[idx * 2] = finalMse;
+    fitnessBuf.fitnesses[idx * 2 + 1] = 8.0;
+}

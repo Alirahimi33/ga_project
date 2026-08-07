@@ -1,0 +1,121 @@
+#version 450
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(std430, binding = 0) readonly buffer GeneBuffer {
+    float genes[]; // Evolved Fast-Math Bytecode Instructions
+} geneBuf;
+
+layout(std430, binding = 1) readonly buffer DatasetBuffer {
+    float data[]; // Environmental Dataset
+} dataBuf;
+
+layout(std430, binding = 2) writeonly buffer FitnessBuffer {
+    float fitnesses[]; // [f1 = MSE Error, f2 = Execution Cycles Cost]
+} fitnessBuf;
+
+layout(push_constant) uniform PushConstants {
+    int chromosomeLength;
+    int populationSize;
+    int sampleCount;
+} pc;
+
+shared float sharedData[512];
+
+// 1-Cycle Fast Polynomial Approximation for sin(x)
+float fast_sin(float x) {
+    float x_norm = mod(x + 3.14159265, 6.2831853) - 3.14159265;
+    return x_norm * (1.0 - 0.166666 * x_norm * x_norm);
+}
+
+// 1-Cycle Fast Exponential Approximation
+float fast_exp(float x) {
+    x = clamp(x, -5.0, 5.0);
+    float t = 1.0 + x * 0.25;
+    return t * t * t * t;
+}
+
+void main() {
+    int numSamples = pc.sampleCount;
+    int localIdx = int(gl_LocalInvocationID.x);
+
+    for (int i = localIdx; i < numSamples * 2; i += 256) {
+        if (i < 512) {
+            sharedData[i] = dataBuf.data[i];
+        }
+    }
+    memoryBarrierShared();
+    barrier();
+
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= uint(pc.populationSize)) return;
+
+    int opcodeLen = pc.chromosomeLength;
+    int baseOffset = int(idx) * opcodeLen;
+
+    float totalMse = 0.0;
+    float totalCyclesCost = 0.0;
+
+    for (int s = 0; s < numSamples; s++) {
+        float xVal = sharedData[s * 2];
+        float yTrue = sharedData[s * 2 + 1];
+
+        float stack[16];
+        int stackPtr = 0;
+
+        for (int i = 0; i < opcodeLen; i++) {
+            int op = int(round(geneBuf.genes[baseOffset + i]));
+
+            if (op == 0) { // Push X
+                if (stackPtr < 16) stack[stackPtr++] = xVal;
+                totalCyclesCost += 1.0;
+            } else if (op == 1) { // Push 1.0
+                if (stackPtr < 16) stack[stackPtr++] = 1.0;
+                totalCyclesCost += 1.0;
+            } else if (op == 2) { // Push 2.5
+                if (stackPtr < 16) stack[stackPtr++] = 2.5;
+                totalCyclesCost += 1.0;
+            } else if (op == 3) { // ADD (+)
+                if (stackPtr >= 2) {
+                    float b = stack[--stackPtr];
+                    float a = stack[--stackPtr];
+                    stack[stackPtr++] = a + b;
+                }
+                totalCyclesCost += 1.0;
+            } else if (op == 4) { // MUL (*)
+                if (stackPtr >= 2) {
+                    float b = stack[--stackPtr];
+                    float a = stack[--stackPtr];
+                    stack[stackPtr++] = a * b;
+                }
+                totalCyclesCost += 1.0;
+            } else if (op == 5) { // FAST_SIN (1-Cycle Evolved Approximation)
+                if (stackPtr >= 1) {
+                    float a = stack[stackPtr - 1];
+                    stack[stackPtr - 1] = fast_sin(a);
+                }
+                totalCyclesCost += 1.2; // 1-cycle vs 8-cycle standard sin
+            } else if (op == 6) { // FAST_EXP (1-Cycle Evolved Approximation)
+                if (stackPtr >= 1) {
+                    float a = stack[stackPtr - 1];
+                    stack[stackPtr - 1] = fast_exp(a);
+                }
+                totalCyclesCost += 1.2;
+            } else if (op == 7) { // SQR (x^2)
+                if (stackPtr >= 1) {
+                    float a = stack[stackPtr - 1];
+                    stack[stackPtr - 1] = a * a;
+                }
+                totalCyclesCost += 1.0;
+            }
+        }
+
+        float yPred = (stackPtr > 0) ? stack[stackPtr - 1] : 0.0;
+        if (isnan(yPred) || isinf(yPred)) yPred = 1e6;
+
+        float diff = yPred - yTrue;
+        totalMse += diff * diff;
+    }
+
+    fitnessBuf.fitnesses[idx * 2] = totalMse / float(numSamples);
+    fitnessBuf.fitnesses[idx * 2 + 1] = totalCyclesCost;
+}

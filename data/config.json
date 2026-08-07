@@ -1,0 +1,10 @@
+{
+    "population_size": 16384,
+    "chromosome_length": 16,
+    "generations": 120,
+    "num_islands": 4,
+    "function_id": 16,
+    "self_optimizing_fast_math": true,
+    "auto_tune_gpu_kernel": true,
+    "num_trials": 2
+}
