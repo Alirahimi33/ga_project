@@ -42,3 +42,11 @@ int run_lgp(const float* X, const float* y, int n_samples, int n_features,
 }
 
 }
+
+// [Added from Supreme v3 & Physics Master integration]
+inline float safe_eval_check(float val) {
+    if (std::isnan(val) || std::isinf(val)) {
+        return 1e6f; // جریمه سنگین برای مقادیر نامعتبر
+    }
+    return val;
+}
